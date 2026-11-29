@@ -209,6 +209,31 @@ blockedDm.clear();
 await say(ME, '/digest 08:00');
 check('/digest', plain(last()).includes('Каждый день в 08:00'), plain(last()));
 
+// --- голый /task → спрашивает → следующее сообщение = задача
+await say(ME, '/task');
+check('голый /task спрашивает текст', plain(last()).includes('что за задача') && last().reply_markup?.force_reply, plain(last()));
+await say(ME, 'помыть машину завтра 10:00');
+check('следующее сообщение стало задачей', plain(last()).includes('помыть машину') && plain(last()).includes('завтра в 10:00'), plain(last()));
+// ответ /task на сообщение бота не делает задачей текст бота
+const botMsgId = msgId;
+await say(ME, '/task', GROUP, { reply_to_message: { message_id: botMsgId, from: { id: 999, is_bot: true }, text: '📌 Задача #9 ...' } });
+check('reply /task на бота → спрашивает, а не копирует', plain(last()).includes('что за задача'), plain(last()));
+await say(ME, '/list'); // сбросим ожидание командой? нет — ожидание живо, отменим текстом
+await say(ME, 'выгулять собаку');
+check('после /list ожидание всё ещё работает', plain(last()).includes('выгулять собаку'));
+
+// --- удалить все
+await say(ME, '/clearall');
+const wipeMsg = last();
+check('/clearall просит подтверждение', plain(wipeMsg).includes('Удалить все задачи'), plain(wipeMsg));
+await click(FRIEND, wipeMsg.reply_markup.inline_keyboard[0][0].callback_data, { message_id: 7, chat: GROUP, text: plain(wipeMsg) });
+check('чужой не может подтвердить', (await rr().get(`t:${GROUP.id}:1`)) !== null);
+await click(ME, wipeMsg.reply_markup.inline_keyboard[0][0].callback_data, { message_id: 7, chat: GROUP, text: plain(wipeMsg) });
+const { listTasks } = await import('../lib/db.js');
+check('все задачи удалены', (await listTasks(GROUP.id)).length === 0);
+await say(ME, '/task первая после очистки');
+check('нумерация с #1', plain(last()).includes('Задача #1'), plain(last()));
+
 Date.now = realNow;
 console.log(fails ? `\n❌ Провалено: ${fails}` : '\n🎉 Все проверки пройдены');
 process.exit(fails ? 1 : 0);
