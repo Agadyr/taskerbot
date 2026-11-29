@@ -1,0 +1,16 @@
+{
+  "name": "tasker-bot",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Telegram-бот: задачи в группе, ИИ, напоминания",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node test/sim.mjs"
+  },
+  "dependencies": {
+    "@upstash/redis": "^1.41.1"
+  }
+}
