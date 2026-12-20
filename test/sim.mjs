@@ -43,6 +43,7 @@ setRedis(new MemRedis());
 const sent = [];
 let msgId = 1000;
 let aiNext = null;
+let taskPrompt = '';
 let taskNext = {}; // ответ ИИ на оформление задачи
 let aiLastPrompt = '';
 const blockedDm = new Set();
@@ -67,6 +68,7 @@ globalThis.fetch = async (url, opts) => {
     return ok(true);
   }
   if (body.messages[0].content.includes('проект-менеджер')) {
+    taskPrompt = body.messages[0].content;
     const out = typeof taskNext === 'function' ? taskNext(body.messages[1].content) : taskNext;
     return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: JSON.stringify(out) } }] }) };
   }
@@ -209,6 +211,13 @@ await say(ME, `/edit ${fNo} Страница входа`);
 check('/edit одной строкой сохраняет пункты', fCard.name !== [...cards.values()].at(-1).name && [...cards.values()].at(-1).desc === fCard.desc);
 await say(ME, `/edit ${fNo} Страница входа\nтолько форма`);
 check('/edit со второй строки меняет описание', [...cards.values()].at(-1).desc === 'только форма' && [...cards.values()].at(-1).name === 'Страница входа');
+check('без справки ИИ о проектах не знает', !taskPrompt.includes('СПРАВКА'));
+process.env.PROJECT_CONTEXT = 'Проект Альфа: экран /alpha';
+taskNext = { title: 'Починить экран', where: 'Альфа → Клиент, /alpha', steps: ['Исправить'], notes: ['Клиент не видит чужое'] };
+await say(ME, '/task не работает экран клиента');
+check('справка: ИИ получил контекст проектов', taskPrompt.includes('Проект Альфа: экран /alpha'));
+check('справка: «Где» и «Уточнения» в задаче', last().text.includes('Где: Альфа → Клиент, /alpha') && last().text.includes('Уточнения:\n- Клиент не видит чужое') && [...cards.values()].at(-1).desc.startsWith('Где: Альфа'), last().text);
+delete process.env.PROJECT_CONTEXT;
 taskNext = null;
 await say(ME, '/task странный ответ ИИ');
 check('оформление: пустой ответ ИИ → текст как есть', plain(last()).includes('странный ответ ИИ') && [...cards.values()].at(-1).desc === '', plain(last()));
