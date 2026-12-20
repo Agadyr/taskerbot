@@ -5,6 +5,9 @@ process.env.AI_API_KEY = 'fake';
 process.env.TRELLO_KEY = 'k';
 process.env.TRELLO_TOKEN = 't';
 process.env.TRELLO_LIST_ID = 'list1';
+process.env.TRELLO_DOING_LIST_ID = 'doing';
+process.env.TRELLO_DONE_LIST_ID = 'done';
+process.env.TRELLO_MEMBERS = '@Daniyal:m1, askhat:m2';
 
 const { setRedis } = await import('../lib/db.js');
 const { handleUpdate } = await import('../lib/handlers.js');
@@ -249,10 +252,22 @@ check('нумерация с #1', plain(last()).includes('Задача #1'), pla
 const card = (name) => [...cards.values()].find((c) => c.name === name);
 check('Trello: карточка создана в нужном списке', card('первая после очистки')?.idList === 'list1');
 check('Trello: /clearall архивирует открытые', card('выгулять собаку')?.closed === true);
+const at = (name, list, members) => card(name)?.idList === list && card(name).idMembers.join() === members;
+await click(FRIEND, `take:${GROUP.id}:1`, { message_id: 8, chat: GROUP, text: '' });
+check('Trello: взял → «В работе» с исполнителем', at('первая после очистки', 'doing', 'm2'));
+await say(ME, '/give 1 @daniyal');
+check('Trello: /give меняет исполнителя', at('первая после очистки', 'doing', 'm1'));
 await say(ME, '/done 1');
-check('Trello: /done архивирует', card('первая после очистки').closed === true);
+check('Trello: /done → «Готово», исполнитель остаётся', at('первая после очистки', 'done', 'm1') && !card('первая после очистки').closed);
 await say(ME, '/undo 1');
-check('Trello: /undo возвращает', card('первая после очистки').closed === false);
+check('Trello: /undo → снова «В работе»', at('первая после очистки', 'doing', 'm1'));
+await say(ME, '/drop 1');
+check('Trello: /drop → в бэклог без исполнителя', at('первая после очистки', 'list1', ''));
+await say(ME, '/task @askhat сразу назначена');
+check('Trello: назначенная задача сразу «В работе»', at('сразу назначена', 'doing', 'm2'));
+delete process.env.TRELLO_DONE_LIST_ID;
+await say(ME, '/done 2');
+check('Trello: без колонки «Готово» карточка архивируется', card('сразу назначена').closed === true);
 await say(ME, '/edit 1 новое имя');
 check('Trello: /edit переименовывает', Boolean(card('новое имя')));
 await say(ME, '/del 1');
@@ -263,8 +278,8 @@ check('Trello: задача из лички не уходит на доску', 
 trelloDown = true;
 await say(ME, '/task без трелло');
 check('Trello недоступен → задача всё равно создана', plain(last()).includes('без трелло') && cards.size === cardCount, plain(last()));
-await say(ME, '/done 2');
-check('Trello недоступен → /done работает', plain(last()).includes('выполнил(а) #2'), plain(last()));
+await say(ME, '/done 3');
+check('Trello недоступен → /done работает', plain(last()).includes('выполнил(а) #3'), plain(last()));
 
 Date.now = realNow;
 console.log(fails ? `\n❌ Провалено: ${fails}` : '\n🎉 Все проверки пройдены');
