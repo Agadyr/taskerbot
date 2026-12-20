@@ -2,6 +2,9 @@
 process.env.BOT_TOKEN = 'TEST';
 process.env.SECRET = 'testsecret123';
 process.env.AI_API_KEY = 'fake';
+process.env.TRELLO_KEY = 'k';
+process.env.TRELLO_TOKEN = 't';
+process.env.TRELLO_LIST_ID = 'list1';
 
 const { setRedis } = await import('../lib/db.js');
 const { handleUpdate } = await import('../lib/handlers.js');
@@ -39,8 +42,16 @@ let msgId = 1000;
 let aiNext = null;
 let aiLastPrompt = '';
 const blockedDm = new Set();
+const cards = new Map();
+let trelloDown = false;
 globalThis.fetch = async (url, opts) => {
   const body = JSON.parse(opts.body);
+  if (url.startsWith('https://api.trello.com/1/cards')) {
+    if (trelloDown) return { ok: false, status: 401, text: async () => 'invalid token' };
+    const id = opts.method === 'POST' ? `c${cards.size + 1}` : url.split('/').pop();
+    cards.set(id, { ...cards.get(id), ...body });
+    return { ok: true, json: async () => ({ id }) };
+  }
   if (url.includes('api.telegram.org')) {
     const method = url.split('/').pop();
     if (method === 'getMe') return ok({ id: 999, username: 'TaskerTestBot', is_bot: true });
@@ -183,7 +194,7 @@ check('автопоиск: поймал задачу', plain(last()).includes('�
 
 // --- ИИ упал → бот не ломается
 aiNext = () => { throw new Error('boom'); };
-globalThis.fetch = ((orig) => async (url, opts) => url.includes('telegram') ? orig(url, opts) : ({ ok: false, status: 429, json: async () => ({ error: { message: 'Rate limit' } }) }))(globalThis.fetch);
+globalThis.fetch = ((orig) => async (url, opts) => !url.includes('chat/completions') ? orig(url, opts) : ({ ok: false, status: 429, json: async () => ({ error: { message: 'Rate limit' } }) }))(globalThis.fetch);
 await say(ME, 'что у меня на завтра?', dm(ME));
 check('ИИ недоступен → вежливое сообщение', plain(last()).includes('ИИ сейчас недоступен'), plain(last()));
 
@@ -233,6 +244,27 @@ const { listTasks } = await import('../lib/db.js');
 check('все задачи удалены', (await listTasks(GROUP.id)).length === 0);
 await say(ME, '/task первая после очистки');
 check('нумерация с #1', plain(last()).includes('Задача #1'), plain(last()));
+
+// --- Trello
+const card = (name) => [...cards.values()].find((c) => c.name === name);
+check('Trello: карточка создана в нужном списке', card('первая после очистки')?.idList === 'list1');
+check('Trello: /clearall архивирует открытые', card('выгулять собаку')?.closed === true);
+await say(ME, '/done 1');
+check('Trello: /done архивирует', card('первая после очистки').closed === true);
+await say(ME, '/undo 1');
+check('Trello: /undo возвращает', card('первая после очистки').closed === false);
+await say(ME, '/edit 1 новое имя');
+check('Trello: /edit переименовывает', Boolean(card('новое имя')));
+await say(ME, '/del 1');
+check('Trello: /del архивирует', card('новое имя').closed === true);
+const cardCount = cards.size;
+await say(ME, '/task личное дело', dm(ME));
+check('Trello: задача из лички не уходит на доску', plain(last()).includes('личное дело') && cards.size === cardCount);
+trelloDown = true;
+await say(ME, '/task без трелло');
+check('Trello недоступен → задача всё равно создана', plain(last()).includes('без трелло') && cards.size === cardCount, plain(last()));
+await say(ME, '/done 2');
+check('Trello недоступен → /done работает', plain(last()).includes('выполнил(а) #2'), plain(last()));
 
 Date.now = realNow;
 console.log(fails ? `\n❌ Провалено: ${fails}` : '\n🎉 Все проверки пройдены');
