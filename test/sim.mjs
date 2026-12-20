@@ -46,11 +46,13 @@ let aiNext = null;
 let aiLastPrompt = '';
 const blockedDm = new Set();
 const cards = new Map();
+const trelloComments = [];
 let trelloDown = false;
 globalThis.fetch = async (url, opts) => {
   const body = JSON.parse(opts.body);
   if (url.startsWith('https://api.trello.com/1/cards')) {
     if (trelloDown) return { ok: false, status: 401, text: async () => 'invalid token' };
+    if (url.endsWith('/actions/comments')) { trelloComments.push({ card: url.split('/').at(-3), text: body.text }); return { ok: true, json: async () => ({ id: 'a1' }) }; }
     const id = opts.method === 'POST' ? `c${cards.size + 1}` : url.split('/').pop();
     cards.set(id, { ...cards.get(id), ...body });
     return { ok: true, json: async () => ({ id }) };
@@ -184,6 +186,10 @@ check('ИИ видел участников', aiLastPrompt.includes('2 | Асх�
 aiNext = { actions: [{ type: 'take', ref: '2' }], reply: '' };
 await say(ME, '@TaskerTestBot беру мусор на себя');
 check('ИИ: take', plain(last()).includes('взял(а) задачу #2') && plain(last()).includes('была у Асхат'), plain(last()));
+aiNext = { actions: [{ type: 'comment', ref: '2', text: 'мешки кончились' }], reply: '' };
+await say(ME, '@TaskerTestBot запиши к #2, что мешки кончились');
+check('ИИ: комментарий', plain(last()).includes('#2') && plain(last()).includes('мешки кончились') && trelloComments.length === 1, plain(last()));
+trelloComments.length = 0;
 
 // --- автопоиск: обычная болтовня не создаёт задач
 await say(ME, '/autodetect on');
@@ -268,6 +274,24 @@ check('Trello: назначенная задача сразу «В работе�
 delete process.env.TRELLO_DONE_LIST_ID;
 await say(ME, '/done 2');
 check('Trello: без колонки «Готово» карточка архивируется', card('сразу назначена').closed === true);
+// --- комментарии
+const cardId = (name) => [...cards].find(([, c]) => c.name === name)?.[0];
+const lastEdit = () => plain(sent.filter((s) => s.method === 'editMessageText').at(-1));
+await say(FRIEND, '/comment 1 взял <белый>');
+check('/comment: ответ в чат и на карточке', plain(last()).includes('#1') && last().text.includes('взял &lt;белый&gt;') && lastEdit().includes('💬 Асхат: взял &lt;белый&gt;'), lastEdit());
+check('Trello: комментарий с именем автора', trelloComments.at(-1)?.card === cardId('первая после очистки') && trelloComments.at(-1).text === 'Асхат (Telegram): взял <белый>', JSON.stringify(trelloComments));
+await click(ME, `cmt:${GROUP.id}:1`, { message_id: 8, chat: GROUP, text: '' });
+check('кнопка 💬 спрашивает текст', plain(last()).includes('комментарий к #1') && last().reply_markup?.force_reply, plain(last()));
+await say(FRIEND, 'постороннее сообщение');
+check('чужое сообщение не становится комментарием', trelloComments.length === 1);
+await say(ME, 'второй');
+check('следующее сообщение стало комментарием', lastEdit().includes('💬 Даниял: второй') && trelloComments.length === 2, lastEdit());
+await say(ME, 'просто болтовня');
+check('ожидание комментария одноразовое', trelloComments.length === 2);
+await say(ME, '/comment 1 третий'); await say(ME, '/comment 1 четвёртый');
+check('на карточке последние 3 комментария', !lastEdit().includes('белый') && ['второй', 'третий', 'четвёртый'].every((x) => lastEdit().includes(x)), lastEdit());
+await say(ME, '/comment 99 привет');
+check('/comment к несуществующей задаче', plain(last()).includes('не найдена') && trelloComments.length === 4, plain(last()));
 await say(ME, '/edit 1 новое имя');
 check('Trello: /edit переименовывает', Boolean(card('новое имя')));
 await say(ME, '/del 1');
