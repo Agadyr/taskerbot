@@ -2,6 +2,7 @@
 import { tg } from '../lib/tg.js';
 import { COMMANDS } from '../lib/handlers.js';
 import { r } from '../lib/db.js';
+import { trelloEnabled, checkList } from '../lib/trello.js';
 
 export default async function handler(req, res) {
   const secret = process.env.SECRET;
@@ -16,6 +17,9 @@ export default async function handler(req, res) {
     await r().set('healthcheck', Date.now());
     out.checks.redis = 'ok';
     out.checks.ai = process.env.AI_API_KEY || process.env.GROQ_API_KEY ? 'ключ задан' : 'нет ключа — ИИ выключен, команды работают';
+
+    out.checks.trello = !trelloEnabled() ? 'выключен (нужны TRELLO_KEY, TRELLO_TOKEN и TRELLO_LIST_ID)'
+      : (await checkList()) ? 'ok' : 'ошибка — проверьте ключ, токен и ID списка (подробности в Logs)';
 
     const host = req.headers['x-forwarded-host'] || req.headers.host;
     const url = `https://${host}/api/bot`;
