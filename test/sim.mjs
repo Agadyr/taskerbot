@@ -43,6 +43,7 @@ setRedis(new MemRedis());
 const sent = [];
 let msgId = 1000;
 let aiNext = null;
+let taskNext = {}; // ответ ИИ на оформление задачи
 let aiLastPrompt = '';
 const blockedDm = new Set();
 const cards = new Map();
@@ -64,6 +65,10 @@ globalThis.fetch = async (url, opts) => {
     sent.push({ method, ...body });
     if (method === 'sendMessage') return ok({ message_id: ++msgId, chat: { id: body.chat_id } });
     return ok(true);
+  }
+  if (body.messages[0].content.includes('проект-менеджер')) {
+    const out = typeof taskNext === 'function' ? taskNext(body.messages[1].content) : taskNext;
+    return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: JSON.stringify(out) } }] }) };
   }
   aiLastPrompt = body.messages[0].content;
   const content = JSON.stringify(typeof aiNext === 'function' ? aiNext(body) : aiNext);
@@ -190,6 +195,24 @@ aiNext = { actions: [{ type: 'comment', ref: '2', text: 'мешки кончил
 await say(ME, '@TaskerTestBot запиши к #2, что мешки кончились');
 check('ИИ: комментарий', plain(last()).includes('#2') && plain(last()).includes('мешки кончились') && trelloComments.length === 1, plain(last()));
 trelloComments.length = 0;
+
+// --- ИИ оформляет новую задачу по пунктам
+let formatInput = '';
+taskNext = (text) => { formatInput = text; return { title: 'Сделать страницу входа', goal: 'Пускать агентов по паролю', steps: ['Сверстать <форму>', '', 42, 'Подключить API'], done: ['Агент входит'], questions: ['Нужен ли сброс пароля?'] }; };
+await say(ME, '/task @askhat надо страницу входа для агентов завтра 9:00');
+const fCard = [...cards.values()].at(-1);
+check('оформление: ИИ получил текст без @ и времени', formatInput === 'надо страницу входа для агентов', formatInput);
+check('оформление: пункты на карточке', ['Сделать страницу входа', 'Цель: Пускать', '1. Сверстать', '2. Подключить API', 'Готово, когда:\n- Агент входит', 'Уточнить:\n- Нужен ли', 'завтра в 09:00'].every((x) => last().text.includes(x)) && last().text.includes('&lt;форму&gt;'), last().text);
+check('оформление: описание и исходный текст в Trello', fCard.name === 'Сделать страницу входа' && fCard.desc.includes('1. Сверстать <форму>') && fCard.desc.endsWith('Исходный текст: надо страницу входа для агентов'), fCard.desc);
+const fNo = plain(last()).match(/Задача #(\d+)/)[1];
+await say(ME, `/edit ${fNo} Страница входа`);
+check('/edit одной строкой сохраняет пункты', fCard.name !== [...cards.values()].at(-1).name && [...cards.values()].at(-1).desc === fCard.desc);
+await say(ME, `/edit ${fNo} Страница входа\nтолько форма`);
+check('/edit со второй строки меняет описание', [...cards.values()].at(-1).desc === 'только форма' && [...cards.values()].at(-1).name === 'Страница входа');
+taskNext = null;
+await say(ME, '/task странный ответ ИИ');
+check('оформление: пустой ответ ИИ → текст как есть', plain(last()).includes('странный ответ ИИ') && [...cards.values()].at(-1).desc === '', plain(last()));
+taskNext = {};
 
 // --- автопоиск: обычная болтовня не создаёт задач
 await say(ME, '/autodetect on');
